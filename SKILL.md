@@ -17,8 +17,8 @@ description: >-
 | Time limit | Partition limits can be long, but **TimeLimit of a running job cannot be changed** (scontrol update is refused) — give `-t` enough headroom at design time |
 | Deletion | **Fixed whitelists only**, never dynamic `grep End` detection (new cases can finish inside your harvest window) |
 | Blocking | A failed step must `exit` (`\|\| tail` swallows the error and lets a later rm proceed) — run stepwise, confirm each step before the next |
-| Verify | Delete on the cluster only after the transferred-back data passes verification (expected time directories present) — **transfer and deletion are always separate steps** |
-| Cadence | **Harvest at End, roll continuously** (storage space first): on patrol, harvest finished cases immediately through the five steps and delete once verified, never wait for the batch to finish; for multi-day cases, `-newTimes` incremental transfer during patrol is the insurance |
+| Verify | Delete on the cluster only after the transferred-back data passes verification — expected time dirs present **and the mesh trio in place** (`constant/`, `processor*/constant/`, `system/`) and a spot-checked case actually runs `reconstructPar`; "harvested" means renderable, never a file count — **transfer and deletion are always separate steps** |
+| Cadence | **Harvest at End, roll continuously** (storage space first): on patrol, harvest finished cases immediately through the five steps and delete once verified, never wait for the batch to finish; for multi-day cases, `-newTimes` incremental transfer during patrol is the insurance, **and the first incremental of every case pulls the mesh trio once** (the incremental path is bound by the same "constant/ rides along" rule — a rolling harvest that skipped it left 36 cases unrenderable, 2026-11) |
 | Capacity | Keep segment-end N + sliding-window N time dirs (keeping everything will blow the quota); prune once daily |
 | Environment | Running OpenFOAM tools over ssh requires `source bashrc + module load` (missing environment = command not found) |
 | Variables | Under `set -u`, initialize every variable before use (`VAR=""`) |
