@@ -118,3 +118,22 @@ Two companions:
 ## Automatic harvest loop
 
 See `scripts/auto_cycle.sh` — runs steps ①–⑤ automatically (with safety verification), one round every 10 minutes, logging automatically.
+# Appended 2026-12-29 (work5 sep27 harvest, OpenFOAM-9 cluster build)
+
+## `reconstructPar -time` does not accept a list on this build
+
+**Symptom**: `reconstructPar -time "(0.78 0.80 0.82 …)"` → `rejected ill-formed or empty range: (` / `No times selected`, and the same for a comma-separated list.
+
+**Fix**: this OpenFOAM-9 build only parses a **single time** (`-time 0.78`) or a **range** (`-time 0.86:1.18`). For segment-end ±N snapshots call it once per segment with `-time "s-0.04:s+0.04"` (five 0.02-spaced dirs). Build the range strings offline (bash 4.2 has no float arithmetic) and hard-code them into the harvest script as a `CASES=( "case|a:b c:d …" )` array — do not `read` them from a file inside sbatch (a `read` loop that works on the login node came back empty on the compute node).
+
+## Snapshot integrity check must cover every field, and count missing files as broken
+
+**Symptom**: after a disk-full incident, a prune-time integrity check that only tailed `tau.paste` (and skipped processors where the file was absent) passed two snapshots that were actually truncated (one missing `p_rgh`, one with a truncated `phi`); the resume then died in 12 s with `cannot find file …/p_rgh` and `keyword internalField is undefined in …/phi`.
+
+**Fix**: for every `processor*/<time>/*` file check that the last 200 bytes contain the OpenFOAM end marker `// ***`, and treat a file count below the expected set as **broken**, not as "nothing to check". Check the newest **two** snapshots; delete a broken newest one and resume from the next complete one. The solver in this project writes `tauMF`/`theta.paste`, not `tau.paste` — never hard-code one field name.
+
+## Disk-full is the default outcome of `writeInterval 0.02` × 27 cases on a 100 G quota
+
+**Numbers**: 27 cases × 16 processors × ~110 snapshots ≈ 270 G if run to endTime; the quota was hit at **7 h** (97 G). Prune on day one, not "at first patrol tomorrow".
+
+**Prune set that keeps resume + judgment intact**: `{0} ∪ {newest 2 snapshots} ∪ {each already-written segment-end sample ±0.04 s}` → 173 of 958 snapshots kept, ~47 G freed. The prune script must run through stdin (`ssh … python3 - --apply < script`) because when the disk is full even `scp` of a 3 KB script fails with `No space left on device`; the login node has only python2, so wrap with `module load python/3.8.10`.

@@ -1,4 +1,4 @@
-# SLURM scheduling pitfalls (6 confirmed + 1 resubmission defense; battle-tested 2026-10 batches)
+# SLURM scheduling pitfalls (12 confirmed + 1 resubmission defense; battle-tested 2026-10 and 2026-12 batches)
 
 ## 1. --hint=compute not supported
 
@@ -53,3 +53,33 @@ ls <case>/processor0/ | grep -E '^[0-9]' | sort -g | tail -1
 **Broadened definition of destructive operations**: anything that overwrites or clears existing case data — explicit (`rm -rf`, `rsync --delete`) and **implicit** (`decomposePar -force`, `>` log overwrite, `tar` overwrite, `scp` overwrite) — is destructive; before running one, list what would be cleared and confirm.
 
 **Resubmission defaults to resume**: the sbatch templates skip decomposePar conditionally (`scripts/sbatch_resume_template.sh`); for a deliberate clean rerun use the -force variant (`scripts/sbatch_template.sh`) and `tar`-back-up the processor directories first.
+
+## 8. `set -u` before `module load` kills the job silently (2026-12-29)
+
+**Symptom**: an sbatch script whose first lines are `set -u` then `module purge` exits with code 1 in 1–2 s; the `-o` file is created but empty (the module eval's unbound-variable error never reaches it).
+
+**Fix**: load the environment first, **then** `set -euo pipefail` — exactly the order the production sbatch templates use: `module purge; module load …; source $FOAM_BASHRC; set -euo pipefail`. The compute-node `modulecmd` eval output references variables that are undefined at that point.
+
+## 9. `bash script.sh` inside sbatch loses the `module` shell function (2026-12-29)
+
+**Symptom**: `sbatch` wrapper does `bash _shared/harvest.sh`; the child bash reports `module: command not found` and everything downstream fails.
+
+**Fix**: `source _shared/harvest.sh` in the same shell (the `module` function is a shell function injected by SLURM's login profile; a child bash does not inherit it unless `export -f`). Same reason: on the **login node**, a non-interactive `ssh <cluster> bash -s` has no `module` function either — test environment snippets with `ssh <cluster> bash -l -s`.
+
+## 10. sbatch file created with `cat >` has no execute bit (2026-12-29)
+
+**Symptom**: `sbatch` accepts the job, it FAILEDs in 0 s with an empty `-o` file; `scontrol show job` shows `Command=<path>` and `Reason=NonZeroExitCode`.
+
+**Fix**: SLURM execs the batch script directly — `chmod +x` any script written by heredoc/`cat >` before `sbatch`, or submit with `sbatch --wrap`.
+
+## 11. `nohup … &` is killed when the ssh session ends (2026-12-29)
+
+**Symptom**: `ssh <cluster> bash -s <<EOF … nohup bash job.sh > log 2>&1 & … EOF` returns "started PID n", but 45 s later the log is empty and `pgrep` finds nothing.
+
+**Fix**: the login node's session management kills the whole session cgroup on ssh exit (`KillUserProcesses`-style). Anything longer than the ssh call goes through `sbatch` (even 1 core); `nohup`, `setsid` and `disown` do not help. Also: redirect target of the nohup must exist **before** the line (`mkdir -p` first), otherwise the redirection fails before nohup even runs.
+
+## 12. Compute-node bash is 4.2 (2026-12-29)
+
+**Symptom**: `bad substitution` on `${var@Q}`, `${var,,}`, associative arrays declared with `declare -A` in some contexts, `mapfile -d`, etc.
+
+**Fix**: write cluster-side bash as bash-4.2 compatible: no `${var@Q}`, lowercase via `tr`, `printf -v` instead of `mapfile`. Check with `bash --version` on the login node before relying on newer builtins.
