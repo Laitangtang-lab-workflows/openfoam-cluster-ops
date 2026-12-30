@@ -30,7 +30,7 @@
 
 **Diagnosis**: the `ExecutionTime / ClockTime` ratio at the log tail — **below 90% means the node is being squeezed by neighbors** (healthy ≈ 99%).
 
-**Action**: `scancel` → `sbatch --array=<id> --exclude=<slow-node> sbatch_resume_template.sh`. Resubmission does not guarantee a different node — **--exclude is mandatory**. Keep a record of offender nodes (e.g. g03r3n07, g11r3n16, g16r1n06, h07r2n13, f12r2n00, b01r4n16).
+**Action**: `scancel` → `sbatch --array=<id> --exclude=<slow-node> sbatch_resume_template.sh`. Resubmission does not guarantee a different node — **--exclude is mandatory**. Keep a record of offender nodes (e.g. g03r3n07, g11r3n16, g16r1n06, h07r2n13, f12r2n00, b01r4n16; 2026-12-30 added **b16r3n17, e09r3n09, b07r3n09** — see §13).
 
 ## 6. grep -P unavailable
 
@@ -83,3 +83,11 @@ ls <case>/processor0/ | grep -E '^[0-9]' | sort -g | tail -1
 **Symptom**: `bad substitution` on `${var@Q}`, `${var,,}`, associative arrays declared with `declare -A` in some contexts, `mapfile -d`, etc.
 
 **Fix**: write cluster-side bash as bash-4.2 compatible: no `${var@Q}`, lowercase via `tr`, `printf -v` instead of `mapfile`. Check with `bash --version` on the login node before relying on newer builtins.
+
+## 13. "Slow node" can mean 75× slower with normal CPU efficiency (2026-12-30)
+
+**Symptom**: three cases advanced 0.02–0.04 s of simulated time in 15 h while siblings on the same mesh advanced 0.5–0.7 s. `ExecutionTime/ClockTime` was **99.8–99.9 %** (the §5 diagnostic says "healthy"), solver iteration counts per step were identical to healthy cases (p_rgh 4+18, U 5–7, theta 1 each), yet the per-step wall time measured from consecutive `ExecutionTime` lines was **6–8 s vs 0.07–0.09 s** elsewhere. `scontrol show node` showed `CPUAlloc=32 CPULoad=22` (allocated but not loaded).
+
+**Diagnosis that works**: measure per-step wall time directly — `tail -80 log.run | grep ^ExecutionTime | awk '{d=$3-prev; prev=$3} END{print d}'` — and compare against a healthy sibling. The ExecutionTime/ClockTime ratio is useless for MPI runs: busy-waiting ranks show 100 % CPU while waiting for a straggler. Iteration counts rule out a numerical cause.
+
+**Action**: `scancel` → `sbatch --array=<ids> --exclude=<node>` — the same case on a different node went back to 0.09 s/step at once (70× recovery). Offenders this round: **b16r3n17** (two different cases slow there; a control case landed on it after the first exclude and was slow too), **e09r3n09**, **b07r3n09**. When one exclude lands you on another slow node, append it to the exclude list and resubmit; carry the full list.
